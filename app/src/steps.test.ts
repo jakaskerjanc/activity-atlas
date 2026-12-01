@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { activityCalendar } from "./analytics";
-import { parseSteps, stepsCalendar, stepsLevel } from "./steps";
+import { parseSteps, stepsCalendar, stepsLevel, stepsStreaks } from "./steps";
 
 describe("stepsLevel", () => {
   test("splits the goal from the shades above it", () => {
@@ -55,5 +55,51 @@ describe("stepsCalendar", () => {
     const [y2026, y2025] = stepsCalendar(years, { v: 1, start: "2026-01-31", steps: [12000, 13000] });
     expect(y2026.days).toHaveLength(1); // Feb 1 is past the range
     expect(y2025).toEqual({ year: 2025, days: [], average: undefined, atGoal: 0 });
+  });
+});
+
+describe("stepsStreaks", () => {
+  // Aug 1 through Aug 10, 2024.
+  const days = activityCalendar([], Date.UTC(2024, 7, 1) / 1000, Date.UTC(2024, 7, 10, 23) / 1000);
+  const calendar = (steps: (number | null)[]) =>
+    stepsCalendar(days, { v: 1, start: "2024-08-01", steps });
+  const rangeEnd = Date.UTC(2024, 7, 10) / 1000;
+  const later = Date.UTC(2024, 7, 20) / 1000;
+
+  test("counts runs of goal days, broken by a day under the goal or a missing total", () => {
+    // Goal on Aug 1-2, 4-5 and 7-10; Aug 3 is under, Aug 6 has no total.
+    const c = calendar([12000, 11000, 9000, 13000, 10500, null, 10000, 14000, 15000, 16000]);
+    expect(stepsStreaks(c, rangeEnd, later)).toEqual({ longest: 4, current: 4 });
+  });
+
+  test("10000 exactly is a goal day", () => {
+    const c = calendar([10000, 10000, 10000]);
+    expect(stepsStreaks(c, rangeEnd, later)).toEqual({ longest: 3, current: 0 });
+  });
+
+  test("a missing day at the end leaves no current streak", () => {
+    const c = calendar([12000, 12000, 9000, null]);
+    expect(stepsStreaks(c, rangeEnd, later)).toEqual({ longest: 2, current: 0 });
+  });
+
+  test("a range ending today keeps the streak while today is still under the goal", () => {
+    // Aug 8-9 at goal, Aug 10 (today) under the goal: the run ending yesterday counts.
+    const c = calendar([0, 0, 0, 0, 0, 0, 0, 12000, 13000, 9000]);
+    expect(stepsStreaks(c, rangeEnd, Date.UTC(2024, 7, 10, 7) / 1000)).toEqual({
+      longest: 2,
+      current: 2,
+    });
+  });
+
+  test("an active today joins the current streak", () => {
+    const c = calendar([0, 0, 0, 0, 0, 0, 0, 12000, 13000, 14000]);
+    expect(stepsStreaks(c, rangeEnd, Date.UTC(2024, 7, 10, 7) / 1000)).toEqual({
+      longest: 3,
+      current: 3,
+    });
+  });
+
+  test("no step days: both zero", () => {
+    expect(stepsStreaks([], rangeEnd, later)).toEqual({ longest: 0, current: 0 });
   });
 });

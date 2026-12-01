@@ -3,7 +3,7 @@
 // kept for the session; laid out on the activity calendar's own grid, so the steps
 // calendar lines up with it day for day. Format: scripts/types.ts StepsFile.
 
-import type { CalendarYear } from "./analytics";
+import type { CalendarYear, Streaks } from "./analytics";
 import type { StepsFile } from "./types";
 
 /** Wire-format version this app understands (see scripts/build-tracks.ts). */
@@ -108,4 +108,37 @@ export function stepsCalendar(years: readonly CalendarYear[], file: StepsFile): 
       atGoal: days.filter((d) => d.steps >= STEP_GOAL).length,
     };
   });
+}
+
+/**
+ * The steps grid's streaks over every year of the filtered range: runs of consecutive
+ * days at or above the goal. A missing total is not a goal day, so it breaks a run.
+ * `rangeEndTs` is the range's last day (00:00 UTC); when that is today and today is
+ * still under the goal, the run ending yesterday counts, since the day isn't over.
+ */
+export function stepsStreaks(
+  years: readonly StepsYear[],
+  rangeEndTs: number,
+  nowTs = Date.now() / 1000,
+): Streaks {
+  const goal = [...years]
+    .reverse()
+    .flatMap((y) => y.days)
+    .filter((d) => d.steps >= STEP_GOAL);
+
+  let longest = 0;
+  let run = 0;
+  let prev = Number.NaN;
+  for (const d of goal) {
+    run = d.ts === prev + DAY_SEC ? run + 1 : 1;
+    prev = d.ts;
+    if (run > longest) longest = run;
+  }
+
+  const at = new Set(goal.map((d) => d.ts));
+  let end = rangeEndTs;
+  if (end === Math.floor(nowTs / DAY_SEC) * DAY_SEC && !at.has(end)) end -= DAY_SEC;
+  let current = 0;
+  for (; at.has(end); end -= DAY_SEC) current++;
+  return { longest, current };
 }

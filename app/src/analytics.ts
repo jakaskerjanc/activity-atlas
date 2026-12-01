@@ -189,3 +189,34 @@ export function activityCalendar(
 function utcYear(day: number): number {
   return new Date(day * DAY_SEC * 1000).getUTCFullYear();
 }
+
+/** The calendar's two streak figures, over every year of the filtered range. */
+export interface Streaks {
+  /** Most consecutive active days. */
+  longest: number;
+  /** Consecutive active days ending at the range's last day. */
+  current: number;
+}
+
+/**
+ * The streaks over the calendar's whole span (every year, not just the shown one).
+ * Its days include the empty ones, so a run breaks on a gap and continues across a
+ * year boundary. A range ending today may have an unlogged today: the run ending
+ * yesterday still counts, so a morning visit doesn't read as broken.
+ */
+export function calendarStreaks(years: CalendarYear[], nowTs = Date.now() / 1000): Streaks {
+  const days = [...years].reverse().flatMap((y) => y.days);
+  let longest = 0;
+  let run = 0;
+  for (const d of days) {
+    run = d.count > 0 ? run + 1 : 0;
+    if (run > longest) longest = run;
+  }
+
+  let end = days.length - 1;
+  const today = Math.floor(nowTs / DAY_SEC) * DAY_SEC;
+  if (end >= 0 && days[end].ts === today && days[end].count === 0) end--;
+  let current = 0;
+  for (; end >= 0 && days[end].count > 0; end--) current++;
+  return { longest, current };
+}

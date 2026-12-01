@@ -40,6 +40,12 @@ describe("ActivityCalendar", () => {
     for (const label of ["None", "&lt;1h", "1–2h", "2–4h", "4h+"]) expect(html).toContain(label);
   });
 
+  test("shows the longest and current streak over the whole range", () => {
+    const html = render();
+    expect(html).toMatch(/Longest streak <span[^>]*>1 day<\/span>/);
+    expect(html).toMatch(/Current streak <span[^>]*>0 days<\/span>/);
+  });
+
   test("leaves room for the hover outline around the last row and column", () => {
     const html = render();
     const [, , vbW, vbH] = html.match(/viewBox="([^"]+)"/)![1].split(" ").map(Number);
@@ -87,6 +93,43 @@ describe("ActivityCalendar with steps", () => {
   test("has no steps grid without step data", () => {
     expect(render()).not.toContain(">Steps<");
     expect(render()).not.toContain(">Moving time<");
+  });
+
+  test("counts any activity day in the moving-time streak, whatever its steps", () => {
+    const active = activityCalendar(
+      [16, 17, 18].map((d) => record({ ts: Date.UTC(2024, 7, d, 9) / 1000 })),
+      Date.UTC(2024, 7, 1) / 1000,
+      Date.UTC(2024, 7, 18, 23) / 1000,
+    );
+    // Three activity days in a row, but only the last one reaches 10k steps.
+    const stepData = stepsCalendar(active, { v: 1, start: "2024-08-16", steps: [null, 4000, 12000] });
+    const out = renderToStaticMarkup(createElement(ActivityCalendar, { years: active, steps: stepData }));
+    expect(out).toMatch(/Longest streak <span[^>]*>3 days<\/span>/);
+    expect(out).toMatch(/Current streak <span[^>]*>3 days<\/span>/);
+  });
+
+  test("gives the steps grid its own streak, separate from moving time", () => {
+    const active = activityCalendar(
+      [1, 2, 3, 4, 5].map((d) => record({ ts: Date.UTC(2024, 7, d, 9) / 1000 })),
+      Date.UTC(2024, 7, 1) / 1000,
+      Date.UTC(2024, 7, 5, 23) / 1000,
+    );
+    // Five activity days; only Aug 3-5 reach the steps goal.
+    const stepData = stepsCalendar(active, {
+      v: 1,
+      start: "2024-08-01",
+      steps: [4000, 9000, 10000, 12000, 15000],
+    });
+    const out = renderToStaticMarkup(createElement(ActivityCalendar, { years: active, steps: stepData }));
+    expect(out).toMatch(/Longest streak <span[^>]*>5 days<\/span>/); // moving time
+    expect(out).toMatch(/Longest streak <span[^>]*>3 days<\/span>/); // steps
+    expect(out).toMatch(/Current streak <span[^>]*>3 days<\/span>/);
+  });
+
+  test("puts each grid's summary under its chart", () => {
+    const html = renderToStaticMarkup(createElement(ActivityCalendar, { years, steps }));
+    expect(html.indexOf("5h 0m · 1 active day")).toBeGreaterThan(html.lastIndexOf('data-g="time"'));
+    expect(html.lastIndexOf("average 15.0k a day")).toBeGreaterThan(html.lastIndexOf('data-g="steps"'));
   });
 });
 

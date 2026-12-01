@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { activityCalendar, calendarLevel, consistency, consistencyCards } from "./analytics";
+import { activityCalendar, calendarLevel, calendarStreaks, consistency, consistencyCards } from "./analytics";
 import { record } from "./testFixtures";
 
 /** Epoch seconds for a UTC wall-clock time in August 2024. */
@@ -246,5 +246,62 @@ describe("activityCalendar", () => {
 
   test("an empty span has no years", () => {
     expect(activityCalendar([], 1000, 999)).toEqual([]);
+  });
+});
+
+describe("calendarStreaks", () => {
+  // A range of whole days, ending at 23:59:59 of `to`.
+  const calendar = (days: number[], from: [number, number, number], to: [number, number, number]) =>
+    activityCalendar(
+      days.map((d) => record({ ts: utc(from[0], from[1], d) })),
+      dayStart(...from),
+      dayStart(...to) + 86_399,
+    );
+
+  test("counts a run across a year boundary", () => {
+    const years = calendar([30, 31], [2023, 12, 30], [2024, 1, 1]);
+    // Jan 1 is in range but not active; the run ending Dec 31 is the current one.
+    expect(calendarStreaks(years, utc(2024, 1, 2))).toEqual({ longest: 2, current: 0 });
+
+    const throughNewYear = activityCalendar(
+      [record({ ts: utc(2023, 12, 30) }), record({ ts: utc(2023, 12, 31) }), record({ ts: utc(2024, 1, 1) })],
+      dayStart(2023, 12, 30),
+      dayStart(2024, 1, 1) + 86_399,
+    );
+    expect(calendarStreaks(throughNewYear, utc(2024, 1, 2))).toEqual({ longest: 3, current: 3 });
+  });
+
+  test("longest and current can differ across a gap", () => {
+    // Aug 1-2, then Aug 4-6, then Aug 8-9: longest 3, current 2.
+    const years = activityCalendar(
+      [1, 2, 4, 5, 6, 8, 9].map((d) => record({ ts: utc(2024, 8, d) })),
+      dayStart(2024, 8, 1),
+      dayStart(2024, 8, 9) + 86_399,
+    );
+    expect(calendarStreaks(years, utc(2024, 8, 10))).toEqual({ longest: 3, current: 2 });
+  });
+
+  test("a range that ended on an inactive past day has no current streak", () => {
+    const years = calendar([8, 9], [2024, 8, 1], [2024, 8, 10]);
+    expect(calendarStreaks(years, utc(2024, 8, 12))).toEqual({ longest: 2, current: 0 });
+  });
+
+  test("a range ending today keeps the streak while today is still unlogged", () => {
+    const years = calendar([8, 9], [2024, 8, 1], [2024, 8, 10]);
+    expect(calendarStreaks(years, utc(2024, 8, 10, 7))).toEqual({ longest: 2, current: 2 });
+  });
+
+  test("an active today counts in the current streak", () => {
+    const years = calendar([9, 10], [2024, 8, 1], [2024, 8, 10]);
+    expect(calendarStreaks(years, utc(2024, 8, 10, 7))).toEqual({ longest: 2, current: 2 });
+  });
+
+  test("an unlogged today after an inactive yesterday is still no streak", () => {
+    const years = calendar([8], [2024, 8, 1], [2024, 8, 10]);
+    expect(calendarStreaks(years, utc(2024, 8, 10, 7))).toEqual({ longest: 1, current: 0 });
+  });
+
+  test("no years: both zero", () => {
+    expect(calendarStreaks([], utc(2024, 8, 10))).toEqual({ longest: 0, current: 0 });
   });
 });
