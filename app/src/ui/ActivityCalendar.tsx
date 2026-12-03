@@ -10,8 +10,8 @@
 import { useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { FS, MONO, pillStyle } from "./theme";
 import { formatDate, formatDuration } from "../format";
-import type { CalendarDay, CalendarYear } from "../analytics";
-import { STEP_GOAL, STEPS_LEVELS, type StepsDay, type StepsYear } from "../steps";
+import { calendarStreaks, type CalendarDay, type CalendarYear, type Streaks } from "../analytics";
+import { STEP_GOAL, STEPS_LEVELS, stepsStreaks, type StepsDay, type StepsYear } from "../steps";
 
 const CELL = 11;
 // A surface gap between cells, so neighbouring days never merge into one block.
@@ -154,6 +154,14 @@ export function ActivityCalendar({
     );
 
   const timeSummary = `${formatDuration(shown.movingSec)} · ${activeDays(shown.activeDays)}`;
+  // Overall, so it stays put as the year buttons change the grid. Any day with an
+  // activity counts, whatever its steps: this is the moving-time grid's streak, not the
+  // steps grid's.
+  const streaks = calendarStreaks(years);
+  // The steps grid's own streak, counted from days at or above the goal, over the range.
+  // Omit it only when no year in the range has step data at all.
+  const stepsStreak =
+    steps?.some((y) => y.days.length > 0) ? stepsStreaks(steps, years[0].days.at(-1)?.ts ?? 0) : undefined;
 
   return (
     <div ref={boxRef} style={{ position: "relative" }} onPointerLeave={() => setHover(null)}>
@@ -172,15 +180,15 @@ export function ActivityCalendar({
             </button>
           ))}
         </div>
-        {/* With a steps grid each grid's summary sits on its own label row; alone, the
-            moving-time grid needs no label, so its summary stays by the years. */}
-        {!steps && <span style={muted}>{timeSummary}</span>}
+        {/* With a steps grid each grid's label row carries its streak; alone, the
+            moving-time grid has no label, so its streak stays by the years. */}
+        {!steps && <StreakLine longest={streaks.longest} current={streaks.current} />}
       </div>
 
       {steps && (
         <div style={{ ...yearRow, margin: "0 0 8px" }}>
           <span style={{ ...gridLabel, margin: 0 }}>Moving time</span>
-          <span style={muted}>{timeSummary}</span>
+          <StreakLine longest={streaks.longest} current={streaks.current} />
         </div>
       )}
       {grid(
@@ -188,20 +196,18 @@ export function ActivityCalendar({
         timeCells,
         `${shown.year}: ${formatDuration(shown.movingSec)} moving over ${activeDays(shown.activeDays)}`,
       )}
-      <Legend labels={LEVELS} />
+      <Legend labels={LEVELS} note={timeSummary} />
 
       {steps && (
         <>
           <div style={{ ...yearRow, margin: "18px 0 8px" }}>
             <span style={{ ...gridLabel, margin: 0 }}>Steps</span>
-            {shownSteps && shownSteps.average != null && (
-              <span style={muted}>{stepsSummary(shownSteps)}</span>
-            )}
+            {stepsStreak && <StreakLine longest={stepsStreak.longest} current={stepsStreak.current} />}
           </div>
           {shownSteps && shownSteps.days.length > 0 ? (
             <>
               {grid("steps", stepsCells, `${shown.year} steps: ${stepsSummary(shownSteps)}`)}
-              <Legend labels={STEPS_LEVELS} ringFirst />
+              <Legend labels={STEPS_LEVELS} ringFirst note={stepsSummary(shownSteps)} />
             </>
           ) : (
             <p style={{ ...muted, margin: 0 }}>No step data for {shown.year}.</p>
@@ -224,6 +230,20 @@ export function stepsSummary(y: StepsYear): string {
   return `average ${avg} a day · ${y.atGoal} of ${y.days.length} days at ${STEP_GOAL / 1000}k or more`;
 }
 
+/** A grid's longest and current streak, as one muted line. */
+function StreakLine({ longest, current }: Streaks) {
+  return (
+    <span style={streakRow}>
+      <span>
+        Longest streak <span style={streakValue}>{dayCount(longest)}</span>
+      </span>
+      <span>
+        Current streak <span style={streakValue}>{dayCount(current)}</span>
+      </span>
+    </span>
+  );
+}
+
 /** A shade's cell style: its --heat-* fill, plus the accent ring for a day under the goal. */
 function cellStyle(c: Cell): CSSProperties {
   return c.ring
@@ -237,21 +257,33 @@ function cellRect(c: Cell, x: number, y: number, size: number) {
   return { x: x + inset, y: y + inset, width: size - 2 * inset, height: size - 2 * inset };
 }
 
-function Legend({ labels, ringFirst = false }: { labels: string[]; ringFirst?: boolean }) {
+function Legend({
+  labels,
+  ringFirst = false,
+  note,
+}: {
+  labels: string[];
+  ringFirst?: boolean;
+  /** A line at the row's other end, e.g. the steps average. */
+  note?: string;
+}) {
   return (
-    <div style={legendRow}>
-      {labels.map((label, level) => (
-        <span key={label} style={{ display: "flex", alignItems: "center", gap: 5 }}>
-          <span
-            style={{
-              ...swatch,
-              background: `var(--heat-${level})`,
-              ...(ringFirst && level === 0 ? { boxShadow: `inset 0 0 0 ${RING}px var(--accent)` } : null),
-            }}
-          />
-          {label}
-        </span>
-      ))}
+    <div style={{ ...legendRow, justifyContent: note ? "space-between" : "flex-end" }}>
+      {note && <span>{note}</span>}
+      <span style={legendItems}>
+        {labels.map((label, level) => (
+          <span key={label} style={{ display: "flex", alignItems: "center", gap: 5 }}>
+            <span
+              style={{
+                ...swatch,
+                background: `var(--heat-${level})`,
+                ...(ringFirst && level === 0 ? { boxShadow: `inset 0 0 0 ${RING}px var(--accent)` } : null),
+              }}
+            />
+            {label}
+          </span>
+        ))}
+      </span>
     </div>
   );
 }
@@ -489,6 +521,10 @@ function activeDays(n: number): string {
   return `${n} active ${n === 1 ? "day" : "days"}`;
 }
 
+function dayCount(n: number): string {
+  return `${n} ${n === 1 ? "day" : "days"}`;
+}
+
 const yearRow: CSSProperties = {
   display: "flex",
   flexWrap: "wrap",
@@ -501,6 +537,20 @@ const yearRow: CSSProperties = {
 const muted: CSSProperties = {
   fontSize: FS.xs + 0.5,
   color: "var(--text-muted)",
+};
+
+const streakRow: CSSProperties = {
+  ...muted,
+  display: "flex",
+  flexWrap: "wrap",
+  justifyContent: "flex-end",
+  gap: "2px 14px",
+};
+
+const streakValue: CSSProperties = {
+  fontFamily: MONO,
+  fontWeight: 600,
+  color: "var(--text-soft)",
 };
 
 const scroller: CSSProperties = {
@@ -542,6 +592,14 @@ const legendRow: CSSProperties = {
   justifyContent: "flex-end",
   gap: 12,
   marginTop: 12,
+};
+
+const legendItems: CSSProperties = {
+  display: "flex",
+  flexWrap: "wrap",
+  justifyContent: "flex-end",
+  marginLeft: "auto",
+  gap: 12,
 };
 
 const swatch: CSSProperties = {

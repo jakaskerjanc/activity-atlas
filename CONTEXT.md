@@ -118,6 +118,10 @@ A calendar day (UTC, like the date range) with at least one visible activity.
 **Streak**:
 A run of consecutive active days.
 
+**Current streak**:
+The Activity calendar's run of consecutive active days ending at the date range's last day. It belongs to the moving-time grid: any day with an activity counts, whatever its steps, so it is not a steps streak. When the range ends today and today has no activity yet, the streak ending yesterday still counts.
+_Avoid_: ongoing streak, active streak
+
 **Route profile**:
 An activity's elevation every 100 m of distance, measured from its start (profiles.json), so a loop starts and ends near 0 wherever it was.
 _Avoid_: elevation profile (that is the selected activity's chart)
@@ -144,6 +148,10 @@ _Avoid_: cumulative chart, progress chart
 **Steps calendar**:
 The second grid in the Activity calendar card: the same year's days on the same grid, shaded by Garmin's daily step total (under 10k ringed in the accent, then 10–12k, 12–16k, 16–22k, 22k+). It follows the date range only; the type selection doesn't apply to steps. Daily step totals are the only wellness data the site publishes.
 _Avoid_: steps heatmap
+
+**Steps streak**:
+The Steps grid's run of consecutive days at or above the 10k step goal. A day under the goal, or one without a total, breaks it. When the range ends today and today is still under the goal, the streak ending yesterday still counts, since the day isn't over.
+_Avoid_: 10k streak, walking streak
 
 **Active hours**:
 The Analytics clock of time out in each local hour of the day: each visible activity counts in every hour from its local start through its elapsed time, wrapping past midnight.
