@@ -159,7 +159,9 @@ export function ActivityCalendar({
   // steps grid's.
   const streaks = calendarStreaks(years);
   // The steps grid's own streak, counted from days at or above the goal, over the range.
-  const stepsStreak = steps && stepsStreaks(steps, years[0].days.at(-1)?.ts ?? 0);
+  // Omit it only when no year in the range has step data at all.
+  const stepsStreak =
+    steps?.some((y) => y.days.length > 0) ? stepsStreaks(steps, years[0].days.at(-1)?.ts ?? 0) : undefined;
 
   return (
     <div ref={boxRef} style={{ position: "relative" }} onPointerLeave={() => setHover(null)}>
@@ -200,9 +202,7 @@ export function ActivityCalendar({
         <>
           <div style={{ ...yearRow, margin: "18px 0 8px" }}>
             <span style={{ ...gridLabel, margin: 0 }}>Steps</span>
-            {shownSteps && shownSteps.average != null && stepsStreak && (
-              <StreakLine longest={stepsStreak.longest} current={stepsStreak.current} />
-            )}
+            {stepsStreak && <StreakLine longest={stepsStreak.longest} current={stepsStreak.current} />}
           </div>
           {shownSteps && shownSteps.days.length > 0 ? (
             <>
@@ -598,6 +598,7 @@ const legendItems: CSSProperties = {
   display: "flex",
   flexWrap: "wrap",
   justifyContent: "flex-end",
+  marginLeft: "auto",
   gap: 12,
 };
 

@@ -99,6 +99,14 @@ describe("stepsStreaks", () => {
     });
   });
 
+  test("normalizes an unaligned rangeEndTs to UTC day start", () => {
+    const c = calendar([0, 0, 0, 0, 0, 0, 0, 12000, 13000, 9000]);
+    expect(stepsStreaks(c, Date.UTC(2024, 7, 10, 15, 30) / 1000, Date.UTC(2024, 7, 10, 7) / 1000)).toEqual({
+      longest: 2,
+      current: 2,
+    });
+  });
+
   test("no step days: both zero", () => {
     expect(stepsStreaks([], rangeEnd, later)).toEqual({ longest: 0, current: 0 });
   });

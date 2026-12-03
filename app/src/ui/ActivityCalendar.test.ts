@@ -88,6 +88,12 @@ describe("ActivityCalendar with steps", () => {
     const out = renderToStaticMarkup(createElement(ActivityCalendar, { years, steps: none }));
     expect(out).toContain("No step data for 2024.");
     expect(out).not.toContain('data-g="steps"');
+    // The steps streak is range-wide, so it still shows when another year in range has data.
+    expect(out.slice(out.indexOf(">Steps<"))).toMatch(/Longest streak <span[^>]*>1 day<\/span>/);
+
+    const nowhere = stepsCalendar(years, { v: 1, start: "2020-01-01", steps: [12000] });
+    const empty = renderToStaticMarkup(createElement(ActivityCalendar, { years, steps: nowhere }));
+    expect(empty.slice(empty.indexOf(">Steps<"))).not.toContain("Longest streak");
   });
 
   test("has no steps grid without step data", () => {
@@ -121,9 +127,13 @@ describe("ActivityCalendar with steps", () => {
       steps: [4000, 9000, 10000, 12000, 15000],
     });
     const out = renderToStaticMarkup(createElement(ActivityCalendar, { years: active, steps: stepData }));
-    expect(out).toMatch(/Longest streak <span[^>]*>5 days<\/span>/); // moving time
-    expect(out).toMatch(/Longest streak <span[^>]*>3 days<\/span>/); // steps
-    expect(out).toMatch(/Current streak <span[^>]*>3 days<\/span>/);
+    const stepsStart = out.indexOf(">Steps<");
+    const movingSection = out.slice(0, stepsStart);
+    const stepsSection = out.slice(stepsStart);
+    expect(movingSection).toMatch(/Longest streak <span[^>]*>5 days<\/span>/);
+    expect(movingSection).toMatch(/Current streak <span[^>]*>5 days<\/span>/);
+    expect(stepsSection).toMatch(/Longest streak <span[^>]*>3 days<\/span>/);
+    expect(stepsSection).toMatch(/Current streak <span[^>]*>3 days<\/span>/);
   });
 
   test("puts each grid's summary under its chart", () => {

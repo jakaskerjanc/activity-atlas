@@ -204,7 +204,7 @@ export interface Streaks {
  * year boundary. A range ending today may have an unlogged today: the run ending
  * yesterday still counts, so a morning visit doesn't read as broken.
  */
-export function calendarStreaks(years: CalendarYear[], nowTs = Date.now() / 1000): Streaks {
+export function calendarStreaks(years: readonly CalendarYear[], nowTs = Date.now() / 1000): Streaks {
   const days = [...years].reverse().flatMap((y) => y.days);
   let longest = 0;
   let run = 0;

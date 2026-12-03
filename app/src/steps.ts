@@ -136,7 +136,7 @@ export function stepsStreaks(
   }
 
   const at = new Set(goal.map((d) => d.ts));
-  let end = rangeEndTs;
+  let end = Math.floor(rangeEndTs / DAY_SEC) * DAY_SEC;
   if (end === Math.floor(nowTs / DAY_SEC) * DAY_SEC && !at.has(end)) end -= DAY_SEC;
   let current = 0;
   for (; at.has(end); end -= DAY_SEC) current++;
