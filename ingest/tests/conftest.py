@@ -1,9 +1,29 @@
 """Keep every test off the network and off the developer's real R2 settings."""
+import copy
+import io
 import os
 
 import pytest
 
 from ingest import config
+from ingest.parse import fit as _fit
+
+# fitdecode is pure Python: parsing outdoor.fit costs ~1 s and the suite parses it
+# dozens of times. Parsing is a pure function of the bytes, so memoise it for the
+# session and hand every caller its own copy. Patched before any test module (or
+# ingest module that does `from .parse.fit import parse_fit`) is imported.
+_parse_fit, _parsed = _fit.parse_fit, {}
+
+
+def _cached_parse_fit(fileobj, geometry: bool = True):
+    data = fileobj.read()
+    key = (data, geometry)
+    if key not in _parsed:
+        _parsed[key] = _parse_fit(io.BytesIO(data), geometry)
+    return copy.deepcopy(_parsed[key])
+
+
+_fit.parse_fit = _cached_parse_fit
 
 
 @pytest.fixture(autouse=True)
