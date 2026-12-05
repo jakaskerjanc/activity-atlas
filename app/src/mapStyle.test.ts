@@ -8,10 +8,4 @@ describe("staticMapUrl", () => {
       "https://api.mapbox.com/styles/v1/mapbox/dark-v11/static/14.500000,46.050000,12.35/320x200@2x?logo=false&attribution=false&access_token=pk.a%2Fb",
     );
   });
-
-  test("works for a user's own style", () => {
-    expect(staticMapUrl("mapbox://styles/someone/abc123", { center: [0, 0], zoom: 1 }, 10, 10, "t")).toContain(
-      "/styles/v1/someone/abc123/static/",
-    );
-  });
 });

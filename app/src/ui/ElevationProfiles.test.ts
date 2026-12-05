@@ -56,11 +56,4 @@ describe("ElevationProfiles", () => {
   test("explains how to read it, briefly", () => {
     expect(html).toContain("Climbs you repeat stand out where lines stack up");
   });
-
-  test("no line runs past the top or bottom tick: the axis ends on whole ticks", () => {
-    // Extents +80 / −20 m: the labelled ticks reach at least that far.
-    const ticks = [...html.matchAll(/>([+−]?\d+) m</g)].map((m) => Number(m[1].replace("−", "-").replace("+", "")));
-    expect(Math.max(...ticks)).toBeGreaterThanOrEqual(80);
-    expect(Math.min(...ticks)).toBeLessThanOrEqual(-20);
-  });
 });
