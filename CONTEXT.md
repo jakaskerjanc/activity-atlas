@@ -119,8 +119,12 @@ A calendar day (UTC, like the date range) with at least one visible activity.
 A run of consecutive active days.
 
 **Current streak**:
-The Activity calendar's run of consecutive active days ending at the date range's last day. It belongs to the moving-time grid: any day with an activity counts, whatever its steps, so it is not a steps streak. When the range ends today and today has no activity yet, the streak ending yesterday still counts.
+The Activity calendar's run of consecutive active days ending at the date range's last day. It belongs to the moving-time grid: any day with an activity counts, whatever its steps, so it is not a steps streak. Days that may not be synced yet are **pending days**: an empty one doesn't break the streak. When the range ends before the data's newest complete day, the grid labels it the streak at range end instead.
 _Avoid_: ongoing streak, active streak
+
+**Pending day**:
+A day whose data may not be in the published files yet: today, and every day after the nightly sync's newest complete day (the steps file's last day, since activities and step totals arrive in the same fetch). An empty pending day doesn't break a current streak or a steps streak; one that already counts joins it.
+_Avoid_: unsynced day, open day
 
 **Route profile**:
 An activity's elevation every 100 m of distance, measured from its start (profiles.json), so a loop starts and ends near 0 wherever it was.
@@ -150,7 +154,7 @@ The second grid in the Activity calendar card: the same year's days on the same 
 _Avoid_: steps heatmap
 
 **Steps streak**:
-The Steps grid's run of consecutive days at or above the 10k step goal. A day under the goal, or one without a total, breaks it. When the range ends today and today is still under the goal, the streak ending yesterday still counts, since the day isn't over.
+The Steps grid's run of consecutive days at or above the 10k step goal. A day under the goal, or one without a total, breaks it, unless it is a pending day.
 _Avoid_: 10k streak, walking streak
 
 **Active hours**:

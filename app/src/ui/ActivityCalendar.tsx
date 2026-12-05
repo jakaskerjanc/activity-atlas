@@ -7,12 +7,13 @@
 // step total: the same geometry, so the two line up week for week, under the same year
 // buttons. Days under the 10k goal get an accent ring; days without a total get no cell.
 
-import { useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { FS, MONO, pillStyle } from "./theme";
 import { formatDate, formatDuration } from "../format";
-import { calendarStreaks, type CalendarDay, type CalendarYear, type Streaks } from "../analytics";
+import { calendarStreaks, firstPendingDay, type CalendarDay, type CalendarYear, type Streaks } from "../analytics";
 import { STEP_GOAL, STEPS_LEVELS, stepsStreaks, type StepsDay, type StepsYear } from "../steps";
 
+const DAY_SEC = 86_400;
 const CELL = 11;
 // A surface gap between cells, so neighbouring days never merge into one block.
 const GAP = 2;
@@ -87,16 +88,37 @@ const stepsCell = (d: StepsDay): Cell => ({
 export function ActivityCalendar({
   years,
   steps,
+  completeThrough,
   compact = false,
 }: {
   years: CalendarYear[];
   /** The step totals on the same years' grid; absent hides the steps grid (no step data). */
   steps?: StepsYear[];
+  /**
+   * 00:00 UTC of the published data's newest complete day, from the nightly sync. Days
+   * after it don't break a current streak yet; absent, only today is spared.
+   */
+  completeThrough?: number;
   compact?: boolean;
 }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const [picked, setPicked] = useState<number | null>(null);
   const [hover, setHover] = useState<Hover | null>(null);
+
+  // Over the whole range, so they stay put as the year buttons change the grid; kept
+  // across the hover re-renders. Any day with an activity counts for the moving-time
+  // streak, whatever its steps; the steps grid has its own, from days at the goal, and
+  // shows it whenever any year in the range has step data.
+  const pendingFrom = firstPendingDay(Date.now() / 1000, completeThrough);
+  const streaks = useMemo(() => calendarStreaks(years, pendingFrom), [years, pendingFrom]);
+  const stepsStreak = useMemo(
+    () => (steps?.some((y) => y.days.length > 0) ? stepsStreaks(years, steps, pendingFrom) : undefined),
+    [years, steps, pendingFrom],
+  );
+  // The run at the range's end is only "current" when the range reaches the newest
+  // complete day; an older range shows where it stood then.
+  const rangeEnd = years[0]?.days.at(-1)?.ts;
+  const ongoing = rangeEnd != null && rangeEnd >= pendingFrom - DAY_SEC;
 
   const shown = shownYear(years, picked);
   if (!shown) return null;
@@ -154,14 +176,6 @@ export function ActivityCalendar({
     );
 
   const timeSummary = `${formatDuration(shown.movingSec)} · ${activeDays(shown.activeDays)}`;
-  // Overall, so it stays put as the year buttons change the grid. Any day with an
-  // activity counts, whatever its steps: this is the moving-time grid's streak, not the
-  // steps grid's.
-  const streaks = calendarStreaks(years);
-  // The steps grid's own streak, counted from days at or above the goal, over the range.
-  // Omit it only when no year in the range has step data at all.
-  const stepsStreak =
-    steps?.some((y) => y.days.length > 0) ? stepsStreaks(steps, years[0].days.at(-1)?.ts ?? 0) : undefined;
 
   return (
     <div ref={boxRef} style={{ position: "relative" }} onPointerLeave={() => setHover(null)}>
@@ -182,13 +196,13 @@ export function ActivityCalendar({
         </div>
         {/* With a steps grid each grid's label row carries its streak; alone, the
             moving-time grid has no label, so its streak stays by the years. */}
-        {!steps && <StreakLine longest={streaks.longest} current={streaks.current} />}
+        {!steps && <StreakLine streaks={streaks} ongoing={ongoing} />}
       </div>
 
       {steps && (
         <div style={{ ...yearRow, margin: "0 0 8px" }}>
           <span style={{ ...gridLabel, margin: 0 }}>Moving time</span>
-          <StreakLine longest={streaks.longest} current={streaks.current} />
+          <StreakLine streaks={streaks} ongoing={ongoing} />
         </div>
       )}
       {grid(
@@ -202,7 +216,7 @@ export function ActivityCalendar({
         <>
           <div style={{ ...yearRow, margin: "18px 0 8px" }}>
             <span style={{ ...gridLabel, margin: 0 }}>Steps</span>
-            {stepsStreak && <StreakLine longest={stepsStreak.longest} current={stepsStreak.current} />}
+            {stepsStreak && <StreakLine streaks={stepsStreak} ongoing={ongoing} />}
           </div>
           {shownSteps && shownSteps.days.length > 0 ? (
             <>
@@ -230,15 +244,20 @@ export function stepsSummary(y: StepsYear): string {
   return `average ${avg} a day · ${y.atGoal} of ${y.days.length} days at ${STEP_GOAL / 1000}k or more`;
 }
 
-/** A grid's longest and current streak, as one muted line. */
-function StreakLine({ longest, current }: Streaks) {
+/**
+ * A grid's longest and current streak, as one muted line. The longest run's dates sit in
+ * its tooltip, since it may lie in a year other than the one shown.
+ */
+function StreakLine({ streaks: { longest, longestEnd, current }, ongoing }: { streaks: Streaks; ongoing: boolean }) {
+  const dates =
+    longestEnd == null ? undefined : `${formatDate(longestEnd - (longest - 1) * DAY_SEC)} – ${formatDate(longestEnd)}`;
   return (
     <span style={streakRow}>
-      <span>
+      <span title={dates}>
         Longest streak <span style={streakValue}>{dayCount(longest)}</span>
       </span>
       <span>
-        Current streak <span style={streakValue}>{dayCount(current)}</span>
+        {ongoing ? "Current streak" : "Streak at range end"} <span style={streakValue}>{dayCount(current)}</span>
       </span>
     </span>
   );
@@ -268,7 +287,7 @@ function Legend({
   note?: string;
 }) {
   return (
-    <div style={{ ...legendRow, justifyContent: note ? "space-between" : "flex-end" }}>
+    <div style={legendRow}>
       {note && <span>{note}</span>}
       <span style={legendItems}>
         {labels.map((label, level) => (
