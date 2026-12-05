@@ -5,6 +5,7 @@ import { ActivityCalendar, DayTip, shownYear, TIP_MAX_ACTIVITIES } from "./Activ
 import { activityCalendar } from "../analytics";
 import { stepsCalendar } from "../steps";
 import { record } from "../testFixtures";
+import { formatDate } from "../format";
 
 // December 2023 through 2024, with one long day in August 2024.
 const years = activityCalendar(
@@ -40,10 +41,32 @@ describe("ActivityCalendar", () => {
     for (const label of ["None", "&lt;1h", "1–2h", "2–4h", "4h+"]) expect(html).toContain(label);
   });
 
-  test("shows the longest and current streak over the whole range", () => {
+  test("shows the longest streak over the whole range, and where a past range ended", () => {
     const html = render();
     expect(html).toMatch(/Longest streak <span[^>]*>1 day<\/span>/);
-    expect(html).toMatch(/Current streak <span[^>]*>0 days<\/span>/);
+    expect(html).toMatch(/Streak at range end <span[^>]*>0 days<\/span>/);
+    expect(html).not.toContain("Current streak");
+  });
+
+  test("gives the longest run's dates in its tooltip", () => {
+    const aug18 = formatDate(Date.UTC(2024, 7, 18) / 1000);
+    expect(render()).toContain(`title="${aug18} – ${aug18}"`);
+  });
+
+  test("calls a range reaching the newest data current, and spares days the sync hasn't reached", () => {
+    const DAY = 86_400;
+    const today = Math.floor(Date.now() / 1000 / DAY) * DAY;
+    // Active the two days before yesterday; yesterday and today aren't synced yet.
+    const live = activityCalendar(
+      [3, 2].map((n) => record({ ts: today - n * DAY + 9 * 3600 })),
+      today - 10 * DAY,
+      today + DAY - 1,
+    );
+    const html = (completeThrough?: number) =>
+      renderToStaticMarkup(createElement(ActivityCalendar, { years: live, completeThrough }));
+    expect(html(today - 2 * DAY)).toMatch(/Current streak <span[^>]*>2 days<\/span>/);
+    // Without the sync's day only today is spared, so the empty yesterday breaks it.
+    expect(html()).toMatch(/Current streak <span[^>]*>0 days<\/span>/);
   });
 
   test("leaves room for the hover outline around the last row and column", () => {
@@ -111,7 +134,7 @@ describe("ActivityCalendar with steps", () => {
     const stepData = stepsCalendar(active, { v: 1, start: "2024-08-16", steps: [null, 4000, 12000] });
     const out = renderToStaticMarkup(createElement(ActivityCalendar, { years: active, steps: stepData }));
     expect(out).toMatch(/Longest streak <span[^>]*>3 days<\/span>/);
-    expect(out).toMatch(/Current streak <span[^>]*>3 days<\/span>/);
+    expect(out).toMatch(/Streak at range end <span[^>]*>3 days<\/span>/);
   });
 
   test("gives the steps grid its own streak, separate from moving time", () => {
@@ -131,9 +154,9 @@ describe("ActivityCalendar with steps", () => {
     const movingSection = out.slice(0, stepsStart);
     const stepsSection = out.slice(stepsStart);
     expect(movingSection).toMatch(/Longest streak <span[^>]*>5 days<\/span>/);
-    expect(movingSection).toMatch(/Current streak <span[^>]*>5 days<\/span>/);
+    expect(movingSection).toMatch(/Streak at range end <span[^>]*>5 days<\/span>/);
     expect(stepsSection).toMatch(/Longest streak <span[^>]*>3 days<\/span>/);
-    expect(stepsSection).toMatch(/Current streak <span[^>]*>3 days<\/span>/);
+    expect(stepsSection).toMatch(/Streak at range end <span[^>]*>3 days<\/span>/);
   });
 
   test("puts each grid's summary under its chart", () => {
