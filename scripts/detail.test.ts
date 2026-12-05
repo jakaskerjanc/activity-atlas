@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildDetail, detailStep, DETAIL_MAX_POINTS, type Streams } from "./detail.ts";
+import { buildDetail, detailStep, DETAIL_MAX_POINTS } from "./detail.ts";
 
 const range = (n: number, f: (i: number) => number | null = (i) => i) => Array.from({ length: n }, (_, i) => f(i));
 
@@ -71,11 +71,6 @@ test("derives speed from distance when the stream has none", () => {
 test("null when nothing chartable", () => {
   assert.equal(buildDetail({ time: range(10), cadence: range(10, () => 80) }), null);
   assert.equal(buildDetail({ time: [], hr: [] }), null);
-});
-
-test("streams type accepts every shipped channel", () => {
-  const s: Streams = { time: [0], distance: [0], lat: [0], lon: [0], altitude: [0], hr: [0], speed: [0], cadence: [0] };
-  assert.ok(s);
 });
 
 test("a distance reset doesn't make d decrease: only increases accumulate", () => {

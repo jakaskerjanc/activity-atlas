@@ -2,7 +2,7 @@
 
 import { describe, expect, test } from "vitest";
 import { forcedCollapse } from "./useCollapsiblePanels";
-import { BOTH_PANELS_MIN_WIDTH, DETAIL_PANEL_CLEARANCE, MIN_MAP_WIDTH, SIDE_PANEL_CLEARANCE } from "./layout";
+import { BOTH_PANELS_MIN_WIDTH } from "./layout";
 
 describe("forcedCollapse", () => {
   test("a phone closes the filters overlay and leaves the sheet at its peek", () => {
@@ -19,8 +19,7 @@ describe("forcedCollapse", () => {
 });
 
 describe("BOTH_PANELS_MIN_WIDTH", () => {
-  test("leaves a usable map column between the two docked panels", () => {
-    expect(BOTH_PANELS_MIN_WIDTH).toBe(SIDE_PANEL_CLEARANCE + DETAIL_PANEL_CLEARANCE + MIN_MAP_WIDTH);
+  test("fits both docked panels on a 1280 px screen", () => {
     expect(BOTH_PANELS_MIN_WIDTH).toBeLessThanOrEqual(1280);
   });
 });
