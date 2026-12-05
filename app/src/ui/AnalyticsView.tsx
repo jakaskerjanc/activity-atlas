@@ -28,7 +28,7 @@ import {
 import { activityCalendar, consistency, consistencyCards } from "../analytics";
 import { activeHoursByWeekPart } from "../activeHours";
 import { zoneBands, zoneSummary } from "../hrZones";
-import { stepsCalendar } from "../steps";
+import { stepsCalendar, stepsThrough } from "../steps";
 import { climbingRidgeline } from "../ridgeline";
 import { profileChart } from "../elevationProfiles";
 import { totalCards } from "../stats";
@@ -136,6 +136,9 @@ export function AnalyticsView({
       steps.status === "ready" && steps.file.steps.length > 0 ? stepsCalendar(calendar, steps.file) : undefined,
     [steps, calendar],
   );
+  // How far the nightly Garmin sync has got: activities and step totals arrive in the
+  // same fetch, so the step file's newest complete day stands for both.
+  const dataThrough = steps.status === "ready" ? stepsThrough(steps.file) : undefined;
 
   const hours = useMemo(() => activeHoursByWeekPart(visible), [visible]);
 
@@ -218,7 +221,12 @@ export function AnalyticsView({
                     title="Activity calendar"
                     subtitle={stepYears ? "Moving time and steps per day" : "Moving time per day"}
                   />
-                  <ActivityCalendar years={calendar} steps={stepYears} compact={mobile} />
+                  <ActivityCalendar
+                    years={calendar}
+                    steps={stepYears}
+                    completeThrough={dataThrough}
+                    compact={mobile}
+                  />
                 </section>
                 <section id="hours" style={card} className="span-2">
                   <SectionHeading

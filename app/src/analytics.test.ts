@@ -1,5 +1,12 @@
 import { describe, expect, test } from "vitest";
-import { activityCalendar, calendarLevel, calendarStreaks, consistency, consistencyCards } from "./analytics";
+import {
+  activityCalendar,
+  calendarLevel,
+  calendarStreaks,
+  consistency,
+  consistencyCards,
+  firstPendingDay,
+} from "./analytics";
 import { record } from "./testFixtures";
 
 /** Epoch seconds for a UTC wall-clock time in August 2024. */
@@ -249,59 +256,87 @@ describe("activityCalendar", () => {
   });
 });
 
+describe("firstPendingDay", () => {
+  test("is today without a sync day", () => {
+    expect(firstPendingDay(utc(2024, 8, 10, 7))).toBe(dayStart(2024, 8, 10));
+  });
+
+  test("is the day after the newest complete day when the sync is behind", () => {
+    expect(firstPendingDay(utc(2024, 8, 10, 2), dayStart(2024, 8, 8))).toBe(dayStart(2024, 8, 9));
+  });
+
+  test("never comes after today", () => {
+    expect(firstPendingDay(utc(2024, 8, 10, 7), dayStart(2024, 8, 12))).toBe(dayStart(2024, 8, 10));
+  });
+});
+
 describe("calendarStreaks", () => {
-  // A range of whole days, ending at 23:59:59 of `to`.
-  const calendar = (days: number[], from: [number, number, number], to: [number, number, number]) =>
+  type Day = [number, number, number];
+  // Whole days from `from` through 23:59:59 of `to`, active on `active`.
+  const calendar = (active: Day[], from: Day, to: Day) =>
     activityCalendar(
-      days.map((d) => record({ ts: utc(from[0], from[1], d) })),
+      active.map((d) => record({ ts: utc(...d) })),
       dayStart(...from),
       dayStart(...to) + 86_399,
     );
+  const aug = (...days: number[]): Day[] => days.map((d) => [2024, 8, d]);
 
   test("counts a run across a year boundary", () => {
-    const years = calendar([30, 31], [2023, 12, 30], [2024, 1, 1]);
-    // Jan 1 is in range but not active; the run ending Dec 31 is the current one.
-    expect(calendarStreaks(years, utc(2024, 1, 2))).toEqual({ longest: 2, current: 0 });
+    const years = calendar([[2023, 12, 30], [2023, 12, 31]], [2023, 12, 30], [2024, 1, 1]);
+    // Jan 1 is in range but not active, and past: no current streak.
+    expect(calendarStreaks(years, dayStart(2024, 1, 2))).toMatchObject({ longest: 2, current: 0 });
 
-    const throughNewYear = activityCalendar(
-      [record({ ts: utc(2023, 12, 30) }), record({ ts: utc(2023, 12, 31) }), record({ ts: utc(2024, 1, 1) })],
-      dayStart(2023, 12, 30),
-      dayStart(2024, 1, 1) + 86_399,
-    );
-    expect(calendarStreaks(throughNewYear, utc(2024, 1, 2))).toEqual({ longest: 3, current: 3 });
+    const through = calendar([[2023, 12, 30], [2023, 12, 31], [2024, 1, 1]], [2023, 12, 30], [2024, 1, 1]);
+    expect(calendarStreaks(through, dayStart(2024, 1, 2))).toMatchObject({ longest: 3, current: 3 });
   });
 
   test("longest and current can differ across a gap", () => {
-    // Aug 1-2, then Aug 4-6, then Aug 8-9: longest 3, current 2.
-    const years = activityCalendar(
-      [1, 2, 4, 5, 6, 8, 9].map((d) => record({ ts: utc(2024, 8, d) })),
-      dayStart(2024, 8, 1),
-      dayStart(2024, 8, 9) + 86_399,
-    );
-    expect(calendarStreaks(years, utc(2024, 8, 10))).toEqual({ longest: 3, current: 2 });
+    const years = calendar(aug(1, 2, 4, 5, 6, 8, 9), [2024, 8, 1], [2024, 8, 9]);
+    expect(calendarStreaks(years, dayStart(2024, 8, 10))).toEqual({
+      longest: 3,
+      longestEnd: dayStart(2024, 8, 6),
+      current: 2,
+    });
+  });
+
+  test("on a tie the longest run is the most recent", () => {
+    const years = calendar(aug(1, 2, 5, 6), [2024, 8, 1], [2024, 8, 9]);
+    expect(calendarStreaks(years, dayStart(2024, 8, 10)).longestEnd).toBe(dayStart(2024, 8, 6));
   });
 
   test("a range that ended on an inactive past day has no current streak", () => {
-    const years = calendar([8, 9], [2024, 8, 1], [2024, 8, 10]);
-    expect(calendarStreaks(years, utc(2024, 8, 12))).toEqual({ longest: 2, current: 0 });
+    const years = calendar(aug(8, 9), [2024, 8, 1], [2024, 8, 10]);
+    expect(calendarStreaks(years, dayStart(2024, 8, 12))).toMatchObject({ longest: 2, current: 0 });
   });
 
-  test("a range ending today keeps the streak while today is still unlogged", () => {
-    const years = calendar([8, 9], [2024, 8, 1], [2024, 8, 10]);
-    expect(calendarStreaks(years, utc(2024, 8, 10, 7))).toEqual({ longest: 2, current: 2 });
+  test("a pending today that is still unlogged keeps the streak", () => {
+    const years = calendar(aug(8, 9), [2024, 8, 1], [2024, 8, 10]);
+    expect(calendarStreaks(years, dayStart(2024, 8, 10))).toMatchObject({ longest: 2, current: 2 });
   });
 
-  test("an active today counts in the current streak", () => {
-    const years = calendar([9, 10], [2024, 8, 1], [2024, 8, 10]);
-    expect(calendarStreaks(years, utc(2024, 8, 10, 7))).toEqual({ longest: 2, current: 2 });
+  test("a pending day that is logged joins the streak", () => {
+    const years = calendar(aug(9, 10), [2024, 8, 1], [2024, 8, 10]);
+    expect(calendarStreaks(years, dayStart(2024, 8, 10))).toMatchObject({ longest: 2, current: 2 });
   });
 
-  test("an unlogged today after an inactive yesterday is still no streak", () => {
-    const years = calendar([8], [2024, 8, 1], [2024, 8, 10]);
-    expect(calendarStreaks(years, utc(2024, 8, 10, 7))).toEqual({ longest: 1, current: 0 });
+  test("before the nightly sync, an unsynced yesterday doesn't break it either", () => {
+    // Today is Aug 10 and the sync is through Aug 8: Aug 9 and 10 are both pending.
+    const years = calendar(aug(7, 8), [2024, 8, 1], [2024, 8, 10]);
+    expect(calendarStreaks(years, dayStart(2024, 8, 9))).toMatchObject({ longest: 2, current: 2 });
+  });
+
+  test("an unlogged pending day after an inactive complete day is still no streak", () => {
+    const years = calendar(aug(8), [2024, 8, 1], [2024, 8, 10]);
+    expect(calendarStreaks(years, dayStart(2024, 8, 10))).toMatchObject({ longest: 1, current: 0 });
+  });
+
+  test("takes another test for which days count", () => {
+    const years = calendar(aug(1, 2, 3), [2024, 8, 1], [2024, 8, 3]);
+    const skip2 = calendarStreaks(years, dayStart(2024, 8, 4), (d) => d.count > 0 && d.ts !== dayStart(2024, 8, 2));
+    expect(skip2).toMatchObject({ longest: 1, current: 1 });
   });
 
   test("no years: both zero", () => {
-    expect(calendarStreaks([], utc(2024, 8, 10))).toEqual({ longest: 0, current: 0 });
+    expect(calendarStreaks([], dayStart(2024, 8, 10))).toEqual({ longest: 0, longestEnd: undefined, current: 0 });
   });
 });

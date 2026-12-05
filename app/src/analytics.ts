@@ -190,33 +190,57 @@ function utcYear(day: number): number {
   return new Date(day * DAY_SEC * 1000).getUTCFullYear();
 }
 
-/** The calendar's two streak figures, over every year of the filtered range. */
+/** A grid's two streak figures, over every year of the filtered range. */
 export interface Streaks {
-  /** Most consecutive active days. */
+  /** Most consecutive days that count. */
   longest: number;
-  /** Consecutive active days ending at the range's last day. */
+  /** 00:00 UTC of the longest run's last day (the most recent run on a tie); undefined without one. */
+  longestEnd?: number;
+  /** Consecutive days that count, ending at the range's last day. */
   current: number;
 }
 
 /**
- * The streaks over the calendar's whole span (every year, not just the shown one).
- * Its days include the empty ones, so a run breaks on a gap and continues across a
- * year boundary. A range ending today may have an unlogged today: the run ending
- * yesterday still counts, so a morning visit doesn't read as broken.
+ * 00:00 UTC of the first day whose data may still be incomplete: today, or the day
+ * after the published data's last complete day when that is earlier. The site syncs
+ * once a day, so between midnight and the sync even yesterday isn't in yet.
  */
-export function calendarStreaks(years: readonly CalendarYear[], nowTs = Date.now() / 1000): Streaks {
+export function firstPendingDay(nowTs: number, completeThroughTs?: number): number {
+  const today = Math.floor(nowTs / DAY_SEC) * DAY_SEC;
+  if (completeThroughTs == null) return today;
+  return Math.min(today, Math.floor(completeThroughTs / DAY_SEC) * DAY_SEC + DAY_SEC);
+}
+
+/** The moving-time grid's test: any day with an activity, whatever its steps. */
+const isActive = (d: CalendarDay) => d.count > 0;
+
+/**
+ * Runs of consecutive days that count (`hit`) over the calendar's whole span: every
+ * year, not just the shown one. Its days include the empty ones, so a run breaks on a
+ * gap and continues across a year boundary. Days from `pendingFrom` on may not be
+ * synced yet: one that doesn't count (yet) leaves the current run alone, so a morning
+ * visit, or one before the nightly sync, doesn't read as a broken streak.
+ */
+export function calendarStreaks(
+  years: readonly CalendarYear[],
+  pendingFrom: number,
+  hit: (d: CalendarDay) => boolean = isActive,
+): Streaks {
   const days = [...years].reverse().flatMap((y) => y.days);
   let longest = 0;
+  let longestEnd: number | undefined;
   let run = 0;
   for (const d of days) {
-    run = d.count > 0 ? run + 1 : 0;
-    if (run > longest) longest = run;
+    run = hit(d) ? run + 1 : 0;
+    if (run > 0 && run >= longest) {
+      longest = run;
+      longestEnd = d.ts;
+    }
   }
 
   let end = days.length - 1;
-  const today = Math.floor(nowTs / DAY_SEC) * DAY_SEC;
-  if (end >= 0 && days[end].ts === today && days[end].count === 0) end--;
+  while (end >= 0 && days[end].ts >= pendingFrom && !hit(days[end])) end--;
   let current = 0;
-  for (; end >= 0 && days[end].count > 0; end--) current++;
-  return { longest, current };
+  for (; end >= 0 && hit(days[end]); end--) current++;
+  return { longest, longestEnd, current };
 }

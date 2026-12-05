@@ -3,7 +3,7 @@
 // kept for the session; laid out on the activity calendar's own grid, so the steps
 // calendar lines up with it day for day. Format: scripts/types.ts StepsFile.
 
-import type { CalendarYear, Streaks } from "./analytics";
+import { calendarStreaks, type CalendarYear, type Streaks } from "./analytics";
 import type { StepsFile } from "./types";
 
 /** Wire-format version this app understands (see scripts/build-tracks.ts). */
@@ -111,34 +111,26 @@ export function stepsCalendar(years: readonly CalendarYear[], file: StepsFile): 
 }
 
 /**
+ * 00:00 UTC of the last day the step totals cover; undefined without any. The build
+ * leaves out the day the fetch ran, so this is the newest complete day of the nightly
+ * sync (or earlier, when the watch recorded nothing on the days before it).
+ */
+export function stepsThrough(file: StepsFile): number | undefined {
+  if (!file.start || file.steps.length === 0) return undefined;
+  return Date.parse(file.start) / 1000 + (file.steps.length - 1) * DAY_SEC;
+}
+
+/**
  * The steps grid's streaks over every year of the filtered range: runs of consecutive
- * days at or above the goal. A missing total is not a goal day, so it breaks a run.
- * `rangeEndTs` is the range's last day (00:00 UTC); when that is today and today is
- * still under the goal, the run ending yesterday counts, since the day isn't over.
+ * days at or above the goal, on the activity calendar's own days. A missing total is
+ * not a goal day, so it breaks a run, except on a day from `pendingFrom` on (see
+ * calendarStreaks), whose total may still be on its way.
  */
 export function stepsStreaks(
-  years: readonly StepsYear[],
-  rangeEndTs: number,
-  nowTs = Date.now() / 1000,
+  calendar: readonly CalendarYear[],
+  steps: readonly StepsYear[],
+  pendingFrom: number,
 ): Streaks {
-  const goal = [...years]
-    .reverse()
-    .flatMap((y) => y.days)
-    .filter((d) => d.steps >= STEP_GOAL);
-
-  let longest = 0;
-  let run = 0;
-  let prev = Number.NaN;
-  for (const d of goal) {
-    run = d.ts === prev + DAY_SEC ? run + 1 : 1;
-    prev = d.ts;
-    if (run > longest) longest = run;
-  }
-
-  const at = new Set(goal.map((d) => d.ts));
-  let end = Math.floor(rangeEndTs / DAY_SEC) * DAY_SEC;
-  if (end === Math.floor(nowTs / DAY_SEC) * DAY_SEC && !at.has(end)) end -= DAY_SEC;
-  let current = 0;
-  for (; at.has(end); end -= DAY_SEC) current++;
-  return { longest, current };
+  const goal = new Set(steps.flatMap((y) => y.days.filter((d) => d.steps >= STEP_GOAL).map((d) => d.ts)));
+  return calendarStreaks(calendar, pendingFrom, (d) => goal.has(d.ts));
 }
