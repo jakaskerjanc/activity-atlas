@@ -225,9 +225,13 @@ export function gradeColor(grade: number): string {
   const lo = GRADE_SCALE[i];
   const hi = GRADE_SCALE[i + 1];
   const t = (g - lo.grade) / (hi.grade - lo.grade);
-  const from = hexRgb(lo.color);
-  const to = hexRgb(hi.color);
-  const mix = from.map((c, k) => Math.round(c + (to[k] - c) * t));
+  return mixHex(lo.color, hi.color, t);
+}
+
+/** The color `t` (0..1) of the way between two hex colors, as a style interpolates them. */
+export function mixHex(a: string, b: string, t: number): string {
+  const to = hexRgb(b);
+  const mix = hexRgb(a).map((c, k) => Math.round(c + (to[k] - c) * t));
   return `#${mix.map((c) => c.toString(16).padStart(2, "0")).join("")}`;
 }
 

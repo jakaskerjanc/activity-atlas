@@ -53,11 +53,11 @@ Done on branch `t3/performance-analysis` (PR #53). The work landed as two combin
 | --- | --- | --- |
 | Task 0 | Scripts and README are in `scripts/perf/` | Step 2 and 3: build the 10× site and record the baseline |
 | A (Activities list) | A1 and A2 done: `listWindow.ts`, windowed `ActivitiesView`, `@tanstack/react-virtual` | A2 step 5 (by hand, desktop and 390 px) and A3 (measure against the bar, put the numbers in a PR) |
-| B (replay) | Not started | All of it: B1 baseline, B2 prototype, B3 decide, B4 fallback if needed, B5 production |
+| B (replay) | Replaced (2026-12-25) by a canvas over the map, `app/src/replayOverlay.ts`. B1 to B5 are not needed | Nothing |
 | C (load less) | C1 and C2 done: `useRoutes.ts`, `loadCityRoute`, `city-distances.json` v2, 253 files in `city-routes/` | By-hand checks in C1 step 5 and C2 step 5 |
 | D (database, refresh) | D1 to D4 done (schema v6), D5 docs and demo database done (2026-11-21). On a copy of the real database converted to v6: 45.1 MB (was 83.0), the group tables identical, refresh 3.3 s (was 6.4), `rows_changed` 0. Live R2 copy test passed | D5 steps 4 and 5: merge, then at once `pnpm run rebuild`; check the R2 bucket and the next daily fetch and deploy |
 
-The not-yet-done parts are independent of each other except as noted in "Order". Part D is the biggest saving per write and does not touch the app; do it next. Part B starts with a prototype whose result decides the rest.
+The not-yet-done parts are independent of each other except as noted in "Order". Part D is the biggest saving per write and does not touch the app; do it next.
 
 Merging what is done needs no data step: no schema bump, no rebuild. It ships `city-distances.json` v2 and `city-routes/` together with the app code that reads them, in one deploy.
 
@@ -176,6 +176,8 @@ test("draws only the first rows of a long list, and says how long it is", () => 
 ---
 
 ## Part B: Replay sends Mapbox only the routes in play
+
+> **Replaced, not built (2026-12-25).** A profile on the real data showed that `getState` and `bufferSubData` were only about 15% of replay's cost. Most of it was Mapbox redrawing the whole basemap every frame, which a smaller source would not avoid. While the camera is still, a canvas over the map now draws the routes and Mapbox stays idle (`app/src/replayOverlay.ts`, `showReplay` in `app/src/MapView.tsx`). The design below is kept for the record.
 
 > "Each route is loaded into the map twice, and every route that finishes during replay costs a separate update. No fix has been tried yet, so it needs a prototype first."
 
