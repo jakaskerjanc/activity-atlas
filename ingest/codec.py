@@ -8,7 +8,8 @@ Wire format (ENCODING_VERSION 1), one blob per channel:
    *present* ``q`` before it (0 before the first). An absent sample is the
    sentinel ``MISSING`` (-2**63) and does not move ``prev``.
 3. Pack as little-endian signed int64 (``struct`` format ``<{n}q``).
-4. ``zlib.compress(..., 9)``.
+4. ``zlib.compress(..., 6)``. Level 9 took 14 times as long to make the streams
+   6% smaller; blobs written at any level decode the same way.
 
 Decoding reverses the steps and returns ``q / scale`` (``None`` for MISSING).
 Deltas are int64 so a jump across the antimeridian (lon ±180 × 1e7) cannot
@@ -21,8 +22,11 @@ columns; "hr" and "time" are shared and come from ``CHANNEL_SCALES``.
 """
 import struct
 import zlib
+from itertools import chain
+from operator import sub
 
 ENCODING_VERSION = 1
+_LEVEL = 6
 
 CHANNEL_SCALES: dict[str, float] = {
     "time": 1, "lat": 1e7, "lon": 1e7, "altitude": 10, "hr": 1, "cadence": 1,
@@ -42,15 +46,19 @@ def _scale(channel: str) -> float:
 
 def encode(channel: str, values: list[float | None]) -> bytes:
     scale = _scale(channel)
-    out, prev = [], 0
-    for v in values:
-        if v is None:
-            out.append(MISSING)
-            continue
-        q = round(v * scale)
-        out.append(q - prev)
-        prev = q
-    return zlib.compress(struct.pack(f"<{len(out)}q", *out), 9)
+    if None in values:
+        out, prev = [], 0
+        for v in values:
+            if v is None:
+                out.append(MISSING)
+                continue
+            q = round(v * scale)
+            out.append(q - prev)
+            prev = q
+    else:
+        quantized = [round(v * scale) for v in values]
+        out = list(map(sub, quantized, chain((0,), quantized)))
+    return zlib.compress(struct.pack(f"<{len(out)}q", *out), _LEVEL)
 
 
 def decode(channel: str, blob: bytes) -> list[float | None]:

@@ -1,6 +1,7 @@
 from datetime import timezone
 import fitdecode
 from . import ParsedFile, columns, summary
+from .fit_reader import read_fit
 
 _SEMI = 180 / 2 ** 31
 
@@ -11,6 +12,13 @@ _SESSION = {"elapsed_s": "total_elapsed_time", "moving_s": "total_timer_time",
             "elevation_gain_m": "total_ascent", "elevation_loss_m": "total_descent",
             "calories": "total_calories", "aerobic_te": "total_training_effect",
             "anaerobic_te": "total_anaerobic_training_effect"}
+
+# message -> the fields read below (see read_fit)
+_WANTED = {
+    "file_id": None, "session": None, "lap": None, "time_in_zone": None, "activity": None,
+    "record": frozenset({"timestamp", "position_lat", "position_long", "altitude", "enhanced_altitude", "heart_rate",
+                         "cadence", "speed", "enhanced_speed", "distance", "power", "temperature"}),
+}
 
 
 def _utc(dt):
@@ -66,41 +74,46 @@ def _lap(msg, index: int) -> dict:
     }
 
 
+def _until_file_id(fileobj):
+    """The data messages up to the first file_id, without reading the rest of the file."""
+    with fitdecode.FitReader(fileobj) as fr:
+        for frame in fr:
+            if isinstance(frame, fitdecode.FitDataMessage):
+                yield frame
+                if frame.name == "file_id":
+                    return
+
+
 def parse_fit(fileobj, geometry: bool = True) -> ParsedFile:
     """Parse a FIT stream. geometry=False reads only file_id (cheap classify).
     Records without a timestamp are skipped; the rest keep file order."""
     p = ParsedFile()
     samples, created, session = [], None, None
-    with fitdecode.FitReader(fileobj) as fr:
-        for frame in fr:
-            if not isinstance(frame, fitdecode.FitDataMessage):
-                continue
-            name = frame.name
-            if name == "file_id":
-                p.file_type = frame.get_value("type", fallback=None)
-                created = frame.get_value("time_created", fallback=None)
-                if not geometry:
-                    break
-            elif name == "record":
-                rec = _record(frame)
-                if rec is not None:
-                    samples.append(rec)
-            elif name == "session" and session is None:
-                session = frame
-            elif name == "lap":
-                p.laps.append(_lap(frame, len(p.laps)))
-            elif name == "time_in_zone" and p.hr_zones is None \
-                    and frame.get_value("reference_mesg", fallback=None) == "session":
-                secs = frame.get_value("time_in_hr_zone", fallback=None)
-                limits = frame.get_value("hr_zone_high_boundary", fallback=None)
-                if secs and limits:
-                    p.hr_zones = {"seconds": [float(s) for s in secs if s is not None],
-                                  "limits": [int(x) for x in limits if x is not None]}
-            elif name == "activity":
-                ts = frame.get_value("timestamp", fallback=None)
-                local = frame.get_value("local_timestamp", fallback=None)
-                if ts is not None and local is not None:
-                    p.utc_offset_s = round((_utc(local) - _utc(ts)).total_seconds())
+    for frame in read_fit(fileobj.read(), _WANTED) if geometry else _until_file_id(fileobj):
+        name = frame.name
+        if name == "file_id":
+            p.file_type = frame.get_value("type", fallback=None)
+            created = frame.get_value("time_created", fallback=None)
+        elif name == "record":
+            rec = _record(frame)
+            if rec is not None:
+                samples.append(rec)
+        elif name == "session" and session is None:
+            session = frame
+        elif name == "lap":
+            p.laps.append(_lap(frame, len(p.laps)))
+        elif name == "time_in_zone" and p.hr_zones is None \
+                and frame.get_value("reference_mesg", fallback=None) == "session":
+            secs = frame.get_value("time_in_hr_zone", fallback=None)
+            limits = frame.get_value("hr_zone_high_boundary", fallback=None)
+            if secs and limits:
+                p.hr_zones = {"seconds": [float(s) for s in secs if s is not None],
+                              "limits": [int(x) for x in limits if x is not None]}
+        elif name == "activity":
+            ts = frame.get_value("timestamp", fallback=None)
+            local = frame.get_value("local_timestamp", fallback=None)
+            if ts is not None and local is not None:
+                p.utc_offset_s = round((_utc(local) - _utc(ts)).total_seconds())
     if session is not None:
         p.start_time = _utc(session.get_value("start_time", fallback=None))
         p.sport = session.get_value("sport", fallback=None)

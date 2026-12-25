@@ -44,17 +44,32 @@ def canonical_type(type_raw: str) -> str:
     return pascal
 
 
-def _perp_m(p, a, b) -> float:
-    """Perpendicular distance (m) from p to segment a-b, equirectangular."""
-    lat0 = math.radians(a[0]); mx = 111320 * math.cos(lat0); my = 110540
+def _farthest(track, i: int, j: int) -> tuple[float, int]:
+    """The point strictly between i and j farthest from segment i-j, as
+    (distance in m, index), equirectangular; (0.0, -1) if none is off it."""
+    a, b = track[i], track[j]
+    mx, my = 111320 * math.cos(math.radians(a[0])), 110540
     ax, ay = a[1] * mx, a[0] * my
-    bx, by = b[1] * mx, b[0] * my
-    px, py = p[1] * mx, p[0] * my
-    dx, dy = bx - ax, by - ay
-    if dx == 0 and dy == 0:
-        return math.hypot(px - ax, py - ay)
-    t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)))
-    return math.hypot(px - (ax + t * dx), py - (ay + t * dy))
+    dx, dy = b[1] * mx - ax, b[0] * my - ay
+    length2 = dx * dx + dy * dy
+    still = dx == 0 and dy == 0
+    hypot = math.hypot
+    dmax, idx = 0.0, -1
+    for k in range(i + 1, j):
+        lat, lon = track[k]
+        px, py = lon * mx, lat * my
+        if still:
+            d = hypot(px - ax, py - ay)
+        else:
+            t = ((px - ax) * dx + (py - ay) * dy) / length2
+            if t < 0.0:
+                t = 0.0
+            elif t > 1.0:
+                t = 1.0
+            d = hypot(px - (ax + t * dx), py - (ay + t * dy))
+        if d > dmax:
+            dmax, idx = d, k
+    return dmax, idx
 
 
 def simplify(track, tol_m: float = 0.5):
@@ -67,11 +82,7 @@ def simplify(track, tol_m: float = 0.5):
     stack = [(0, n - 1)]
     while stack:
         i, j = stack.pop()
-        dmax, idx = 0.0, -1
-        for k in range(i + 1, j):
-            d = _perp_m(track[k], track[i], track[j])
-            if d > dmax:
-                dmax, idx = d, k
+        dmax, idx = _farthest(track, i, j)
         if dmax > tol_m and idx != -1:
             keep[idx] = True
             stack.append((i, idx))
