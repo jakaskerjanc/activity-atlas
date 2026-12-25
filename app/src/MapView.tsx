@@ -6,17 +6,19 @@
 // comparison's city route, when shown, is drawn dashed on top with its two ends labelled.
 // While another page covers the map it is frozen (`active`, see the export at the end).
 
-import { memo, useEffect, useRef } from "react";
+import { memo, useEffect, useMemo, useRef } from "react";
 import mapboxgl from "mapbox-gl";
 import type { ExpressionSpecification, FilterSpecification } from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
 import {
   ACCENT,
   lineColorExpression,
+  routeColor,
   type ColorMode,
   type ColorDomain,
 } from "./colors";
-import { lineGradient, type GradeRoutes } from "./grade";
+import { gradeColor, lineGradient, type GradeRoutes } from "./grade";
+import { DRAWING_LOOK, HEAT_LOOK, ReplayOverlay, REST_LOOK, type Span } from "./replayOverlay";
 import type { ReplayFrame, ReplayStep } from "./replay";
 import { densestClusterBounds, densestClusterRouteBounds, type Bounds } from "./cluster";
 import { homeCamera, HOME_MAX_ZOOM, type Camera } from "./homeCamera";
@@ -62,6 +64,11 @@ const CITY_LABEL_ROOM = 90;
 /** Non-selected routes while one is selected: a quiet grey, so the selection is unmistakable. */
 const MUTED_ROUTE: Record<Theme, string> = { dark: "#6b6f7a", light: "#8b909b" };
 const FADE_MS = 1200;
+// Below this zoom the map may be a globe or show the world twice, which the replay's
+// canvas doesn't draw; Mapbox then draws the replay itself.
+const OVERLAY_MIN_ZOOM = 6;
+/** A jump past more routes than this (a seek) goes to Mapbox in one go. */
+const OVERLAY_MAX_CATCH_UP = 64;
 
 const NO_LINES: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 
@@ -261,6 +268,13 @@ function MapViewInner(props: MapViewProps) {
     drawingId: string | null;
     live: boolean;
   }>({ timeline: null, done: 0, drawingId: null, live: false });
+  // The replay's canvas (showReplay). `on`: it draws the replay, over a map holding the
+  // first `done` routes. `stale`: what it shows is in the map's next render, which clears it.
+  const overlayRef = useRef({ canvas: null as ReplayOverlay | null, on: false, done: 0, stale: false });
+  const featureById = useMemo(() => new Map(data?.features.map((f) => [f.properties.id, f])), [data]);
+  // For drawOverlay, which also runs from a handler registered once on the map.
+  const featureByIdRef = useRef(featureById);
+  featureByIdRef.current = featureById;
 
   /** Single source of truth for the highlighted tracks (activeTrackIds): hover beats
    * an open route group, which beats the selection, and replay suspends highlighting.
@@ -328,10 +342,10 @@ function MapViewInner(props: MapViewProps) {
     const selected = !p.replaying && (p.selectedId != null || p.cityRoute != null);
     // Heat mode drops the per-line opacity so overlapping corridors accumulate
     // toward full accent: how often you've been somewhere shows as brightness, not hue.
-    const heat = p.colorMode === "heat";
+    const look = p.colorMode === "heat" ? HEAT_LOOK : REST_LOOK;
     applyBaseColor(selected);
-    map.setPaintProperty(GLOW_ID, "line-width", heat ? 5 : 6);
-    map.setPaintProperty(CORE_ID, "line-width", heat ? 1.8 : 2.6);
+    map.setPaintProperty(GLOW_ID, "line-width", look.glow.width);
+    map.setPaintProperty(CORE_ID, "line-width", look.core.width);
 
     if (!active) {
       // In replay, routes not drawn yet stay hidden (see PENDING_STATE). The expression
@@ -339,8 +353,8 @@ function MapViewInner(props: MapViewProps) {
       // changes per frame (Mapbox skips writes of an equal value).
       const hidePending = (v: number): number | ExpressionSpecification =>
         p.replaying ? ["case", PENDING_STATE, 0, v] : v;
-      map.setPaintProperty(GLOW_ID, "line-opacity", hidePending((heat ? 0.14 : 0.2) * f));
-      map.setPaintProperty(CORE_ID, "line-opacity", hidePending((heat ? 0.34 : 0.85) * f));
+      map.setPaintProperty(GLOW_ID, "line-opacity", hidePending(look.glow.opacity * f));
+      map.setPaintProperty(CORE_ID, "line-opacity", hidePending(look.core.opacity * f));
       return;
     }
     map.setPaintProperty(GLOW_ID, "line-opacity", 0);
@@ -384,7 +398,7 @@ function MapViewInner(props: MapViewProps) {
     // The base layers' color follows the selection too (applyBaseColor); force a rewrite.
     mutedRef.current = null;
     applyBaseColor(!propsRef.current.replaying && (propsRef.current.selectedId != null || propsRef.current.cityRoute != null));
-    map.setPaintProperty(CORE_ID, "line-blur", mode === "heat" ? 2 : 0);
+    map.setPaintProperty(CORE_ID, "line-blur", (mode === "heat" ? HEAT_LOOK : REST_LOOK).core.blur);
     map.setPaintProperty(HOVER_GLOW_ID, "line-color", color);
     map.setPaintProperty(HOVER_CORE_ID, "line-color", color);
     // The drawing route follows the same color scale so it reads as one of the set.
@@ -436,8 +450,10 @@ function MapViewInner(props: MapViewProps) {
    * Every per-frame change goes through feature-state or a constant paint value, both
    * applied on the next render. Filters change only on entry and exit: a filter change
    * rebuilds the source's tiles in a worker, which lags the trim (see PENDING_STATE).
+   *
+   * Without `drawing` the map gets the finished routes only: the canvas draws the rest.
    */
-  function applyReplay(frame: ReplayFrame | null) {
+  function applyReplay(frame: ReplayFrame | null, drawing = true) {
     const map = mapRef.current;
     if (!map || !map.getLayer(ACTIVE_GLOW_ID)) return;
     const s = replayMapRef.current;
@@ -459,7 +475,7 @@ function MapViewInner(props: MapViewProps) {
     }
 
     // Hand `drawing` to the route now drawing.
-    const drawingId = frame?.id ?? null;
+    const drawingId = drawing ? (frame?.id ?? null) : null;
     if (s.drawingId !== drawingId) {
       if (s.drawingId != null) {
         map.removeFeatureState({ source: ACTIVE_SOURCE_ID, id: s.drawingId }, "drawing");
@@ -496,6 +512,91 @@ function MapViewInner(props: MapViewProps) {
     const tail: [number, number] = [frame.trim, 1];
     map.setPaintProperty(ACTIVE_GLOW_ID, "line-trim-offset", tail);
     map.setPaintProperty(ACTIVE_CORE_ID, "line-trim-offset", tail);
+  }
+
+  /**
+   * Show a replay frame. Every Mapbox change redraws the whole basemap, so while the
+   * camera is still a canvas over the map draws the routes (replayOverlay.ts) and the map
+   * stays idle. Otherwise, and on exit, Mapbox draws the replay (applyReplay).
+   */
+  function showReplay(frame: ReplayFrame | null) {
+    const map = mapRef.current;
+    if (!map) return;
+    const o = overlayRef.current;
+    const fits =
+      frame != null &&
+      fadeRef.current === 1 &&
+      !map.isMoving() &&
+      map.getZoom() >= OVERLAY_MIN_ZOOM &&
+      map.getLayer(ACTIVE_GLOW_ID) != null;
+    const follows =
+      frame != null &&
+      replayMapRef.current.timeline === propsRef.current.replayTimeline &&
+      frame.index >= o.done &&
+      frame.index - o.done <= OVERLAY_MAX_CATCH_UP;
+    if (o.on && fits && follows) drawOverlay(frame);
+    else handOver(frame, fits);
+  }
+
+  /** Bring the map up to `frame`, and let the canvas (`toOverlay`) or the map go on from there. */
+  function handOver(frame: ReplayFrame | null, toOverlay: boolean) {
+    const o = overlayRef.current;
+    applyReplay(frame, !toOverlay);
+    if (!o.on && !toOverlay) return;
+    o.on = toOverlay;
+    o.done = frame?.index ?? 0;
+    // The canvas keeps its picture until the map has drawn the same routes (onRender), so
+    // none is missing or drawn twice in between.
+    o.stale = true;
+    mapRef.current?.triggerRepaint();
+  }
+
+  /** The map has drawn what the canvas showed: start the canvas afresh, or take it away. */
+  function onRender() {
+    const map = mapRef.current;
+    const o = overlayRef.current;
+    if (!map || !o.stale) return;
+    o.stale = false;
+    if (!o.on) {
+      o.canvas?.remove();
+      return;
+    }
+    o.canvas ??= new ReplayOverlay(map.getCanvasContainer());
+    const el = map.getContainer();
+    o.canvas.reset(el.clientWidth, el.clientHeight);
+    showReplay(propsRef.current.replayFrame);
+  }
+
+  /** Add the routes finished since the last frame to the canvas, and draw the current one. */
+  function drawOverlay(frame: ReplayFrame) {
+    const map = mapRef.current;
+    const o = overlayRef.current;
+    if (!map || !o.canvas || o.stale) return;
+    const p = propsRef.current;
+    const route = (id: string): [string, () => [number, number][], Span[]] | null => {
+      const f = featureByIdRef.current.get(id);
+      if (!f) return null;
+      const project = () =>
+        f.geometry.coordinates.map((c) => {
+          const { x, y } = map.project(c as [number, number]);
+          return [x, y] as [number, number];
+        });
+      const stops = p.colorMode === "grade" ? p.grade?.stops.get(id) : undefined;
+      const spans = stops?.map((s, i) => ({ from: s.from, to: stops[i + 1]?.from ?? 1, color: gradeColor(s.grade) }));
+      return [id, project, spans ?? [{ from: 0, to: 1, color: routeColor(f.properties, p.colorMode, p.colorDomain, p.theme) }]];
+    };
+    const look = p.colorMode === "heat" ? HEAT_LOOK : REST_LOOK;
+    for (; o.done < frame.index; o.done++) {
+      const r = route(p.replayTimeline[o.done].id);
+      if (r) o.canvas.finish(...r, look);
+    }
+    const r = route(frame.id);
+    if (r) o.canvas.draw(...r, frame.trim);
+  }
+
+  /** Give the replay back to Mapbox: the canvas no longer fits the camera, colors or routes. */
+  function leaveOverlay() {
+    if (overlayRef.current.on) handOver(propsRef.current.replayFrame, false);
   }
 
   /** Show the cursor marker at cursorPoint; taken off the map without one and while replaying. */
@@ -725,9 +826,9 @@ function MapViewInner(props: MapViewProps) {
         layout: { "line-join": "round", "line-cap": "round" },
         paint: {
           "line-color": ACCENT,
-          "line-width": 6,
+          "line-width": REST_LOOK.glow.width,
           "line-opacity": 0,
-          "line-blur": 8,
+          "line-blur": REST_LOOK.glow.blur,
         },
       });
     }
@@ -737,7 +838,7 @@ function MapViewInner(props: MapViewProps) {
         type: "line",
         source: SOURCE_ID,
         layout: { "line-join": "round", "line-cap": "round" },
-        paint: { "line-color": ACCENT, "line-width": 2.6, "line-opacity": 0 },
+        paint: { "line-color": ACCENT, "line-width": REST_LOOK.core.width, "line-opacity": 0 },
       });
     }
     // Hover/select highlight layers — the active tracks (activeTrackIds), gated by feature-state.
@@ -778,9 +879,9 @@ function MapViewInner(props: MapViewProps) {
         layout: { "line-join": "round", "line-cap": "round" },
         paint: {
           "line-color": ACCENT,
-          "line-width": 11,
-          "line-opacity": ["case", DRAWING_STATE, 0.55, 0],
-          "line-blur": 8,
+          "line-width": DRAWING_LOOK.glow.width,
+          "line-opacity": ["case", DRAWING_STATE, DRAWING_LOOK.glow.opacity, 0],
+          "line-blur": DRAWING_LOOK.glow.blur,
           "line-trim-offset": [0, 1],
         },
       });
@@ -794,8 +895,8 @@ function MapViewInner(props: MapViewProps) {
         layout: { "line-join": "round", "line-cap": "round" },
         paint: {
           "line-color": ACCENT,
-          "line-width": 4.4,
-          "line-opacity": ["case", DRAWING_STATE, 1, 0],
+          "line-width": DRAWING_LOOK.core.width,
+          "line-opacity": ["case", DRAWING_STATE, DRAWING_LOOK.core.opacity, 0],
           "line-trim-offset": [0, 1],
         },
       });
@@ -914,6 +1015,9 @@ function MapViewInner(props: MapViewProps) {
     });
     // A drag or zoom moves the map under a still pointer; don't leave a stale label.
     map.on("movestart", hideTip);
+    // The replay's canvas is drawn for one camera (a resize fires movestart too).
+    map.on("movestart", leaveOverlay);
+    map.on("render", onRender);
 
     // Report where each move ends (the URL keeps it). A move back onto the home frame,
     // as a resize leaves it, is no camera.
@@ -942,11 +1046,19 @@ function MapViewInner(props: MapViewProps) {
       cityMarkersRef.current = [];
       cursorMarkerRef.current?.remove();
       cursorMarkerRef.current = null;
+      overlayRef.current.canvas?.remove();
+      overlayRef.current = { canvas: null, on: false, done: 0, stale: false };
       map.remove();
       mapRef.current = null;
       loadedRef.current = false;
     };
   }, []);
+
+  // What the replay's canvas drew no longer matches: Mapbox takes over with the new look,
+  // and the next frame starts a fresh canvas. Before the effects that apply the change.
+  useEffect(() => {
+    leaveOverlay();
+  }, [props.theme, data, routeData, mapFilter, colorMode, colorDomain]);
 
   // Swap the base map style when the theme changes. setStyle drops our source and
   // layers, so rebuild them on the next style.load and restore the current data,
@@ -1050,7 +1162,7 @@ function MapViewInner(props: MapViewProps) {
   // Reflect each replay frame (also restores the base filter when it goes null).
   useEffect(() => {
     if (!loadedRef.current) return;
-    applyReplay(replayFrame);
+    showReplay(replayFrame);
   }, [replayFrame]);
 
   // Enter/exit replay: reset the base-layer look, and on entry fit the camera to

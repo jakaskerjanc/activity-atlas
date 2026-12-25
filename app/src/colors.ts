@@ -5,9 +5,9 @@
 // type, which is erased at build time.
 
 import type { ExpressionSpecification } from "mapbox-gl";
-import type { ActivityFeature, Theme } from "./types";
+import type { ActivityFeature, ActivityFeatureProps, Theme } from "./types";
 import { formatDate } from "./format";
-import { GRADE_MAX, gradeLegendStops, gradeRamp } from "./grade";
+import { GRADE_MAX, gradeLegendStops, gradeRamp, mixHex } from "./grade";
 
 export const ACCENT = "#ff6b3d";
 /** Routes whose colored value is unknown: grey, so they never read as the ramp's low end. */
@@ -99,8 +99,7 @@ export interface ColorDomain {
 }
 
 /** km/h from a feature's distance (m) and moving time (s); undefined when either is unknown. */
-function speedKmh(f: ActivityFeature): number | undefined {
-  const { distance, moving_time } = f.properties;
+function speedKmh({ distance, moving_time }: ActivityFeatureProps): number | undefined {
   if (distance == null || moving_time == null) return undefined;
   return (distance * 3.6) / Math.max(moving_time, 1);
 }
@@ -122,7 +121,7 @@ export function computeDomain(features: ActivityFeature[]): ColorDomain {
   let speedMax = -Infinity;
   for (const f of features) {
     const p = f.properties;
-    const s = speedKmh(f);
+    const s = speedKmh(p);
     if (p.ts < tsMin) tsMin = p.ts;
     if (p.ts > tsMax) tsMax = p.ts;
     // Unknown values stay out of the domain (they draw NEUTRAL, see lineColorExpression).
@@ -244,6 +243,41 @@ export function lineColorExpression(
       );
     case "type":
       return typeMatch(domain.types, theme, domain.rowOf);
+  }
+}
+
+/** The color `ramp` gives at `value`: evenly spread stops over [lo, hi], held past the ends. */
+function rampColor(value: number, lo: number, hi: number, stops: string[]): string {
+  const n = stops.length - 1;
+  const pos = Math.max(0, Math.min(1, (value - lo) / (hi > lo ? hi - lo : 1))) * n;
+  const i = Math.min(n - 1, Math.floor(pos));
+  return mixHex(stops[i], stops[i + 1], pos - i);
+}
+
+/**
+ * The color lineColorExpression gives one whole route, for drawing it outside Mapbox
+ * (replayOverlay.ts). Grade colors a route by stretch, so there a whole route is neutral.
+ */
+export function routeColor(
+  p: ActivityFeatureProps,
+  mode: ColorMode,
+  domain: ColorDomain,
+  theme: Theme = "dark",
+): string {
+  switch (mode) {
+    case "uniform":
+    case "heat":
+      return ACCENT;
+    case "recency":
+      return rampColor(p.ts, domain.tsMin, domain.tsMax, RECENCY_STOPS);
+    case "grade":
+      return NEUTRAL;
+    case "speed": {
+      const speed = speedKmh(p);
+      return speed == null ? NEUTRAL : rampColor(speed, domain.speedMin, domain.speedMax, SPEED_STOPS[theme]);
+    }
+    case "type":
+      return domain.types.includes(p.type) ? typeColor(p.type, theme, domain.rowOf) : ACCENT;
   }
 }
 

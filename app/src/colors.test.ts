@@ -4,6 +4,8 @@ import {
   NEUTRAL,
   computeDomain,
   lineColorExpression,
+  routeColor,
+  type ColorMode,
   legendFor,
   typeColor,
   type ColorDomain,
@@ -161,6 +163,26 @@ describe("lineColorExpression", () => {
 
   test("type with no types falls back to accent", () => {
     expect(lineColorExpression("type", domain({ types: [] }))).toBe(ACCENT);
+  });
+});
+
+describe("routeColor", () => {
+  const color = (props: Partial<ActivityFeatureProps>, ...rest: [ColorMode, ColorDomain]) =>
+    routeColor(feature(props).properties, ...rest);
+
+  test("recency gives the expression's colors at its stops, and holds the ends", () => {
+    const d = domain({ tsMin: 100, tsMax: 300 });
+    const expr = lineColorExpression("recency", d) as unknown[];
+    for (let i = 3; i < expr.length; i += 2) expect(color({ ts: expr[i] as number }, "recency", d)).toBe(expr[i + 1]);
+    expect(color({ ts: 0 }, "recency", d)).toBe(expr[4]);
+    expect(color({ ts: 999 }, "recency", d)).toBe(expr[expr.length - 1]);
+  });
+  test("an unknown speed is neutral, never the ramp's low end", () => {
+    expect(color({ distance: undefined }, "speed", domain({ speedMin: 5, speedMax: 30 }))).toBe(NEUTRAL);
+  });
+  test("a type outside the domain falls back to the accent, as on the map", () => {
+    expect(color({ type: "Run" }, "type", domain({ types: ["Run"] }))).toBe(typeColor("Run"));
+    expect(color({ type: "Kitesurf" }, "type", domain({ types: ["Run"] }))).toBe(ACCENT);
   });
 });
 
