@@ -10,30 +10,47 @@ def _time(s):
     return datetime.fromisoformat(s.strip().replace("Z", "+00:00")) if s and s.strip() else None
 
 
+def _tags(path):
+    """The full tag names of a path like t:A/x:B: finding those skips ElementTree's slow path parser."""
+    return tuple("{%s}%s" % (_NS[prefix], name)
+                 for prefix, name in (step.split(":") for step in path.split("/")))
+
+
+_TIME = _tags("t:Time")[0]
+_LAT, _LON = _tags("t:Position/t:LatitudeDegrees"), _tags("t:Position/t:LongitudeDegrees")
+_SAMPLE = {"altitude": _tags("t:AltitudeMeters"), "distance": _tags("t:DistanceMeters"),
+           "hr": _tags("t:HeartRateBpm/t:Value"), "cadence": _tags("t:Cadence"),
+           "speed": _tags("t:Extensions/x:TPX/x:Speed"), "power": _tags("t:Extensions/x:TPX/x:Watts")}
+
+
+def _find(el, tags):
+    """First element at the path in document order, like el.find."""
+    if len(tags) == 1:
+        return el.find(tags[0])
+    for child in el:
+        if child.tag == tags[0]:
+            node = _find(child, tags[1:])
+            if node is not None:
+                return node
+    return None
+
+
 def _num(el, path):
-    node = el.find(path, _NS)
+    node = _find(el, _tags(path) if isinstance(path, str) else path)
     if node is None or node.text is None or not node.text.strip():
         return None
     return float(node.text)
 
 
 def _trackpoint(tp) -> dict | None:
-    t = _time(tp.findtext("t:Time", default=None, namespaces=_NS))
+    t = _time(tp.findtext(_TIME))
     if t is None:
         return None
-    lat = _num(tp, "t:Position/t:LatitudeDegrees")
-    lon = _num(tp, "t:Position/t:LongitudeDegrees")
+    lat, lon = _num(tp, _LAT), _num(tp, _LON)
     if lat is None or lon is None:
         lat = lon = None
-    return {
-        "time": t, "lat": lat, "lon": lon,
-        "altitude": _num(tp, "t:AltitudeMeters"),
-        "distance": _num(tp, "t:DistanceMeters"),
-        "hr": _num(tp, "t:HeartRateBpm/t:Value"),
-        "cadence": _num(tp, "t:Cadence"),
-        "speed": _num(tp, "t:Extensions/x:TPX/x:Speed"),
-        "power": _num(tp, "t:Extensions/x:TPX/x:Watts"),
-    }
+    return {"time": t, "lat": lat, "lon": lon,
+            **{channel: _num(tp, tags) for channel, tags in _SAMPLE.items()}}
 
 
 def _lap(lap, index: int) -> dict:

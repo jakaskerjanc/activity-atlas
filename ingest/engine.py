@@ -2,10 +2,14 @@
 importers, the Garmin fetch and rebuilds: parse file -> normalize to
 SourceActivity -> match -> recompute."""
 import importlib
+import multiprocessing
+import os
+from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime
+from itertools import batched
 import sys
 import warnings
-from typing import Callable, Iterable
+from typing import Callable, Iterable, Iterator
 
 from . import db, matcher, merge
 from .archive import Archive
@@ -24,6 +28,12 @@ _MAPPER_MODULES = {"strava_export": "ingest.strava_import",
                    "garmin_api": "ingest.garmin_fetch"}
 
 
+# Parsing is most of a rebuild and each file stands alone, so from this many
+# files on they are shared out over a few processes. Fewer aren't worth the start-up.
+_MANY_FILES = 50
+_PROCESSES = 4
+
+
 def register(kind: str, mapper: Mapper) -> None:
     _MAPPERS[kind] = mapper
 
@@ -34,15 +44,54 @@ def _mapper(kind: str) -> Mapper:
     return _MAPPERS[kind]
 
 
-def to_source(rec: SourceRecord, archive: Archive) -> SourceActivity:
-    """Parse the record's file (a parse failure warns and leaves parsed=None)
-    and map the record through its origin kind's mapper."""
-    parsed = None
-    if rec.file_sha256 and rec.file_name:
-        try:
-            parsed = parse_bytes(rec.file_name, archive.get_blob(rec.file_sha256))
-        except Exception as e:  # any corrupt or truncated file: keep the activity without streams
-            warnings.warn(f"unreadable activity file {rec.file_name}: {e}")
+def _file_bytes(rec: SourceRecord, archive: Archive) -> bytes | None:
+    if not (rec.file_sha256 and rec.file_name):
+        return None
+    try:
+        return archive.get_blob(rec.file_sha256)
+    except Exception as e:
+        warnings.warn(f"unreadable activity file {rec.file_name}: {e}")
+        return None
+
+
+def _parse_file(name: str | None, data: bytes | None) -> ParsedFile | None:
+    if data is None:
+        return None
+    try:
+        return parse_bytes(name, data)
+    except Exception as e:  # any corrupt or truncated file: keep the activity without streams
+        warnings.warn(f"unreadable activity file {name}: {e}")
+        return None
+
+
+def _parse_apart(name: str | None, data: bytes | None) -> tuple[ParsedFile | None, list[tuple[str, type[Warning]]]]:
+    """_parse_file for a worker process, whose warnings nobody would see: they
+    are returned for the caller to repeat."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        parsed = _parse_file(name, data)
+    return parsed, [(str(w.message), w.category) for w in caught]
+
+
+def _parsed_files(records: list[SourceRecord], archive: Archive) -> Iterator[ParsedFile | None]:
+    """Each record's parsed file, in order. A failure to read or parse one
+    warns and gives None."""
+    files = ((rec.file_name, _file_bytes(rec, archive)) for rec in records)
+    if sum(1 for rec in records if rec.file_sha256) < _MANY_FILES:
+        yield from (_parse_file(name, data) for name, data in files)
+        return
+    # spawn: a forked worker would share the open database connection
+    with ProcessPoolExecutor(min(_PROCESSES, os.cpu_count() or 1),
+                             mp_context=multiprocessing.get_context("spawn")) as pool:
+        for batch in batched(files, 128):       # not all at once: that would hold every file in memory
+            for parsed, caught in pool.map(_parse_apart, *zip(*batch), chunksize=4):
+                for message, category in caught:
+                    warnings.warn(message, category)
+                yield parsed
+
+
+def _to_source(rec: SourceRecord, parsed: ParsedFile | None) -> SourceActivity:
+    """Map the record through its origin kind's mapper."""
     src = _mapper(rec.origin["kind"])(rec, parsed)
     src.observed_at = earliest_observed(rec)   # undeletes only when surely after the deletion
     return src
@@ -82,9 +131,9 @@ def apply_records(conn, archive: Archive, records: Iterable[SourceRecord], *, no
     record. Returns insert/update/merge counts."""
     records = list(records)
     sources = []
-    for rec in records:
+    for rec, parsed in zip(records, _parsed_files(records, archive), strict=True):
         _record_raw_files(conn, archive, rec)
-        sources.append(to_source(rec, archive))
+        sources.append(_to_source(rec, parsed))
     sources.sort(key=lambda s: (s.start_time, s.provider, s.provider_activity_id))
     counts = {"insert": 0, "update": 0, "merge": 0}
     for src in sources:

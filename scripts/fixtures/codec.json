@@ -1,7 +1,7 @@
 {
  "cases": [
   {
-   "blob": "eNpjYIAARhw0E5RmhtIAAMgACQ==",
+   "blob": "eJxjYIAARhw0E5RmhtIAAMgACQ==",
    "channel": "time",
    "name": "time 1 Hz",
    "values": [
@@ -14,13 +14,13 @@
    ]
   },
   {
-   "blob": "eNoDAAAAAAE=",
+   "blob": "eJwDAAAAAAE=",
    "channel": "time",
    "name": "time empty",
    "values": []
   },
   {
-   "blob": "eNqLvFMkzQAEZgwQ0PnrPxgAAEugCXY=",
+   "blob": "eJyLvFMkzQAEZgwQ0PnrPxgAAEugCXY=",
    "channel": "lat",
    "name": "lat",
    "values": [
@@ -30,7 +30,7 @@
    ]
   },
   {
-   "blob": "eNr7f9EzmwEImGJyNP8DAQA1iwd0",
+   "blob": "eJz7f9EzmwEImGJyNP8DAQA1iwd0",
    "channel": "lon",
    "name": "lon antimeridian",
    "values": [
@@ -39,7 +39,7 @@
    ]
   },
   {
-   "blob": "eNoz4WEAg5f/IQDCY2gwhDIAr2gI1A==",
+   "blob": "eJwz4WEAg5f/IQDCY2gwhDIAr2gI1A==",
    "channel": "altitude",
    "name": "altitude up and down",
    "values": [
@@ -50,7 +50,7 @@
    ]
   },
   {
-   "blob": "eNpjYACDhiQIzcDMgAIa0PkALZAB6Q==",
+   "blob": "eJxjYACDhiQIzcDMgAIa0PkALZAB6Q==",
    "channel": "hr",
    "name": "hr missing start middle end",
    "values": [
@@ -63,7 +63,7 @@
    ]
   },
   {
-   "blob": "eNoLYIAAJii97j8EBEL5AGtkCEs=",
+   "blob": "eJwLYIAAJii97j8EBEL5AGtkCEs=",
    "channel": "cadence",
    "name": "cadence",
    "values": [
@@ -74,7 +74,7 @@
    ]
   },
   {
-   "blob": "eNq7xMIABnq//4PBGl4GZNDA/Q8iDgAcIxA2",
+   "blob": "eJy7xMIABnq//4PBGl4GZNDA/Q8iDgAcIxA2",
    "channel": "speed",
    "name": "speed",
    "values": [
@@ -86,7 +86,7 @@
    ]
   },
   {
-   "blob": "eNpjYIAAR0YIvRZKH4PSABdlAbg=",
+   "blob": "eJxjYIAAR0YIvRZKH4PSABdlAbg=",
    "channel": "distance",
    "name": "distance",
    "values": [
@@ -97,7 +97,7 @@
    ]
   },
   {
-   "blob": "eNq7xAABGgwooIHtPwQAAD60CHo=",
+   "blob": "eJy7xAABGgwooIHtPwQAAD60CHo=",
    "channel": "power",
    "name": "power",
    "values": [
@@ -108,7 +108,7 @@
    ]
   },
   {
-   "blob": "eNr7+x8CGBkggBlKAwCjbAf7",
+   "blob": "eJz7+x8CGBkggBlKAwCjbAf7",
    "channel": "temperature",
    "name": "temperature negative",
    "values": [
@@ -118,7 +118,7 @@
    ]
   },
   {
-   "blob": "eNpjYACDBgYoDQAFEAEB",
+   "blob": "eJxjYACDBgYoDQAFEAEB",
    "channel": "hr",
    "name": "hr all missing",
    "values": [
